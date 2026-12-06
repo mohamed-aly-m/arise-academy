@@ -1,0 +1,23 @@
+{
+  "name": "Arise Academy",
+  "short_name": "Arise",
+  "description": "أكاديمية أرياس التعليمية — تعلم الإنجليزية بأسلوب ذكي وتفاعلي",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1021",
+  "theme_color": "#0b1021",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/images/mentor-owl.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "/images/mentor-owl.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

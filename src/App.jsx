@@ -49,6 +49,18 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 relative">
+            <select
+              aria-label="الملف الشخصي"
+              value={store.activeProfile.id}
+              onChange={(e) => store.switchProfile(e.target.value)}
+              className="px-2.5 py-1 rounded-xl bg-arise-bg border border-arise-border text-xs font-extrabold text-white cursor-pointer"
+            >
+              {store.profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  👤 {p.name}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={() => {

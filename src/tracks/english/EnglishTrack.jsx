@@ -21,6 +21,11 @@ import {
   VolumeX,
   Trophy,
   Heart,
+  Target,
+  RefreshCw,
+  UserPlus,
+  Bot,
+  Send,
 } from 'lucide-react';
 import {
   STAGES,
@@ -47,6 +52,16 @@ const SPEED_OPTIONS = [
   { id: 'clear', label: '🎧 واضح' },
   { id: 'normal', label: '⚡ طبيعي' },
 ];
+const TUTOR_STARTERS = [
+  'اشرحلي الفرق بين in و on و at ببساطة',
+  'صححلي الجملة دي: I go to work yesterday',
+  'اعمل لي حوار قصير في مطعم',
+];
+
+function extractEnglishText(text = '') {
+  const matches = text.match(/[A-Za-z][A-Za-z0-9\s',.!?-]{2,}/g);
+  return matches ? matches.map((s) => s.trim()).join('. ') : '';
+}
 
 function scrambleWords(words) {
   const items = words.map((word, idx) => ({ id: `${idx}-${word}`, word }));
@@ -65,6 +80,13 @@ function scrambleWords(words) {
 export default function EnglishTrack({ store }) {
   const {
     state,
+    profiles,
+    activeProfile,
+    sheetSyncUrl,
+    switchProfile,
+    addProfile,
+    setSheetSyncUrl,
+    syncWithSheet,
     loseHeart,
     refillHearts,
     recordSpokenPractice,
@@ -75,6 +97,8 @@ export default function EnglishTrack({ store }) {
     completeStory,
     completeSong,
     completeDuo,
+    addMistake,
+    resolveMistake,
     updateSettings,
     resetProgress,
     importState,
@@ -114,6 +138,21 @@ export default function EnglishTrack({ store }) {
   // Stats / Backup state
   const [confirmReset, setConfirmReset] = useState(false);
   const [importMsg, setImportMsg] = useState(null);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncStatus, setSyncStatus] = useState(null);
+
+  // AI Tutor state
+  const [tutorMessages, setTutorMessages] = useState([
+    {
+      role: 'assistant',
+      content:
+        'أهلاً بيك! أنا مرشدك الذكي في Arise Academy 🤖 اسألني عن أي قاعدة، نطق، تصحيح جملة، أو اطلب حوار عملي وهرد عليك فوراً!',
+    },
+  ]);
+  const [tutorInput, setTutorInput] = useState('');
+  const [tutorLoading, setTutorLoading] = useState(false);
+  const [tutorError, setTutorError] = useState('');
 
   // Short Stories state
   const [storyIdx, setStoryIdx] = useState(0);
@@ -286,6 +325,12 @@ export default function EnglishTrack({ store }) {
       }
     } else {
       setSbStatus('wrong');
+      addMistake({
+        id: `sb-${sentence.id}`,
+        en: target,
+        ar: sentence.ar,
+        source: 'تركيب الجمل',
+      });
     }
   };
 
@@ -342,10 +387,55 @@ export default function EnglishTrack({ store }) {
     { id: 'stories', label: 'القصص القصيرة', icon: BookOpen, badge: `${state.completedStories.length}/${SHORT_STORIES.length}` },
     { id: 'songs', label: 'الأغاني والكلمات', icon: Music, badge: `${state.completedSongs.length}/${RHYTHM_SONGS.length}` },
     { id: 'duo', label: 'تدريب البيت الثنائي', icon: Users, badge: `${state.completedDuos.length}/${HOME_DUO_DIALOGUES.length}` },
+    { id: 'tutor', label: 'المرشد الذكي', icon: Bot },
+    { id: 'mistakes', label: 'مراجعة الأخطاء', icon: Target, badge: `${(state.mistakes || []).length}` },
     { id: 'stats', label: 'الإحصائيات والنسخ', icon: BarChart3 },
   ];
   const activeNav = navItems.find((n) => n.id === tab) || navItems[0];
   const ActiveNavIcon = activeNav.icon;
+
+  const sendTutorMessage = async (rawText) => {
+    const text = String(rawText || '').trim();
+    if (!text || tutorLoading) return;
+
+    const historySnapshot = tutorMessages.slice(-8);
+    setTutorMessages((prev) => [...prev, { role: 'user', content: text }]);
+    setTutorInput('');
+    setTutorError('');
+    setTutorLoading(true);
+
+    try {
+      const res = await fetch('/api/tutor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: text,
+          history: historySnapshot,
+          goal: state.goal,
+          accent: state.accent,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('LOCAL_DEV_UNAVAILABLE');
+      }
+      const data = await res.json();
+      if (!res.ok || !data?.reply) {
+        throw new Error(data?.error || 'تعذر الحصول على رد من المرشد الذكي.');
+      }
+      setTutorMessages((prev) => [...prev, { role: 'assistant', content: data.reply }]);
+    } catch (err) {
+      if (err?.message === 'LOCAL_DEV_UNAVAILABLE' || err instanceof TypeError) {
+        setTutorError(
+          'خدمة /api/tutor غير متاحة في وضع vite dev العادي — تعمل مباشرة بعد النشر على Vercel أو محلياً باستخدام vercel dev.'
+        );
+      } else {
+        setTutorError(err?.message || 'حدث خطأ أثناء الاتصال بالمرشد الذكي.');
+      }
+    } finally {
+      setTutorLoading(false);
+    }
+  };
 
   const switchTab = (nextTab) => {
     if (tab !== nextTab) {
@@ -751,6 +841,12 @@ export default function EnglishTrack({ store }) {
                               setRpStep((s) => s + 1);
                             } else {
                               setRpWrongIdx(idx);
+                              addMistake({
+                                id: `rp-${scenario.id}-${rpStep}`,
+                                en: currentRpStep.aiEn,
+                                ar: currentRpStep.aiAr,
+                                source: 'محاكي المواقف',
+                              });
                             }
                           }}
                           className={`w-full text-left en-text px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition ${
@@ -823,6 +919,14 @@ export default function EnglishTrack({ store }) {
                   accent={state.accent}
                   rate={preferredRate}
                   onPass={recordSpokenPractice}
+                  onFail={() =>
+                    addMistake({
+                      id: `pron-${card.en}`,
+                      en: card.en,
+                      ar: card.ar,
+                      source: 'البطاقات الذكية',
+                    })
+                  }
                 />
               </>
             ) : (
@@ -1425,6 +1529,14 @@ export default function EnglishTrack({ store }) {
                       accent={state.accent}
                       rate={preferredRate}
                       onPass={recordSpokenPractice}
+                      onFail={() =>
+                        addMistake({
+                          id: `pron-${line.en}`,
+                          en: line.en,
+                          ar: line.ar,
+                          source: 'تدريب البيت الثنائي',
+                        })
+                      }
                     />
                   </div>
                   <button
@@ -1463,12 +1575,253 @@ export default function EnglishTrack({ store }) {
         </div>
       )}
 
+      {/* TAB: AI TUTOR */}
+      {tab === 'tutor' && (
+        <div className="glass-panel rounded-2xl p-5 sm:p-6 max-w-3xl mx-auto space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-extrabold text-white">🤖 المرشد الذكي (AI Tutor)</h2>
+              <p className="text-xs text-slate-400">
+                مدعوم بـ Llama 3.3 ومضبوط حسب هدفك ولهجتك المختارة.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setTutorMessages([
+                  {
+                    role: 'assistant',
+                    content:
+                      'أهلاً بيك! أنا مرشدك الذكي في Arise Academy 🤖 اسألني عن أي قاعدة، نطق، تصحيح جملة، أو اطلب حوار عملي وهرد عليك فوراً!',
+                  },
+                ]);
+                setTutorError('');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-arise-bg border border-arise-border text-xs font-bold text-slate-300 hover:text-white"
+            >
+              محادثة جديدة
+            </button>
+          </div>
+
+          {/* Starter Chips */}
+          <div className="flex flex-wrap gap-2">
+            {TUTOR_STARTERS.map((starter) => (
+              <button
+                key={starter}
+                disabled={tutorLoading}
+                onClick={() => sendTutorMessage(starter)}
+                className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-xs font-bold text-indigo-200 transition disabled:opacity-50"
+              >
+                ✨ {starter}
+              </button>
+            ))}
+          </div>
+
+          {/* Chat Thread */}
+          <div className="bg-arise-bg/80 border border-arise-border rounded-2xl p-4 space-y-3 max-h-[420px] overflow-y-auto">
+            {tutorMessages.map((msg, idx) => {
+              const isUser = msg.role === 'user';
+              const englishPart = !isUser ? extractEnglishText(msg.content) : '';
+              return (
+                <div
+                  key={idx}
+                  className={`flex flex-col ${isUser ? 'items-start' : 'items-end'}`}
+                >
+                  <div
+                    className={`max-w-[90%] rounded-2xl px-4 py-3 text-xs sm:text-sm leading-relaxed space-y-2 whitespace-pre-line ${
+                      isUser
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-arise-card border border-arise-border text-slate-100'
+                    }`}
+                  >
+                    <p dir="auto">{msg.content}</p>
+                    {!isUser && englishPart && (
+                      <div className="flex justify-end pt-1">
+                        <button
+                          onClick={() => speakText(englishPart, state.accent, preferredRate)}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-400/30 text-[11px] font-bold text-indigo-200"
+                        >
+                          🔊 اسمع
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {tutorLoading && (
+              <div className="flex justify-end">
+                <div className="bg-arise-card border border-arise-border rounded-2xl px-4 py-2.5 text-xs font-bold text-indigo-300 animate-pulse">
+                  🤖 المرشد بيكتب الرد...
+                </div>
+              </div>
+            )}
+          </div>
+
+          {tutorError && (
+            <div className="bg-amber-500/15 border border-amber-400/40 rounded-xl p-3 text-xs font-bold text-amber-200">
+              ⚠️ {tutorError}
+            </div>
+          )}
+
+          {/* Input Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              sendTutorMessage(tutorInput);
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={tutorInput}
+              onChange={(e) => setTutorInput(e.target.value)}
+              placeholder="اكتب سؤالك أو جملتك هنا..."
+              className="flex-1 bg-arise-bg border border-arise-border rounded-xl px-4 py-2.5 text-xs sm:text-sm text-white placeholder:text-slate-500"
+            />
+            <button
+              type="submit"
+              disabled={tutorLoading || !tutorInput.trim()}
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 shrink-0"
+            >
+              <Send className="w-4 h-4" />
+              <span>إرسال</span>
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB: MISTAKES REVIEW */}
+      {tab === 'mistakes' && (
+        <div className="glass-panel rounded-2xl p-5 sm:p-6 max-w-3xl mx-auto space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-extrabold text-white">🎯 مراجعة الأخطاء الذكية</h2>
+              <p className="text-xs text-slate-400">
+                أي جملة غلطت فيها أو نطقها احتاج تحسين بتتحفظ هنا تلقائياً لحد ما تتقنها.
+              </p>
+            </div>
+            <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-rose-500/15 border border-rose-500/30 text-rose-300">
+              {(state.mistakes || []).length} جملة للمراجعة
+            </span>
+          </div>
+
+          {(state.mistakes || []).length === 0 ? (
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-8 text-center space-y-2">
+              <p className="text-3xl">🎉</p>
+              <p className="text-sm sm:text-base font-extrabold text-emerald-300">
+                ممتاز! مفيش أخطاء محفوظة حالياً — استمر في التدريب!
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {state.mistakes.map((m) => (
+                <div
+                  key={m.id}
+                  className="bg-arise-bg/90 border border-arise-border rounded-xl p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-1 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 text-[11px] font-bold">
+                          {m.source}
+                        </span>
+                        {m.count > 1 && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[11px] font-bold en-text">
+                            ×{m.count}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-bold text-base text-white en-text">{m.en}</p>
+                      {m.ar && <p className="text-xs text-emerald-300">{m.ar}</p>}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => speakText(m.en, state.accent, preferredRate)}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+                      >
+                        🔊 اسمع
+                      </button>
+                      <button
+                        onClick={() => {
+                          resolveMistake(m.id);
+                          playCorrectSound(soundMuted);
+                          confetti({ particleCount: 40, spread: 55, origin: { y: 0.65 } });
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+                      >
+                        تم الإتقان ✅ (+10 XP)
+                      </button>
+                    </div>
+                  </div>
+
+                  <PronunciationTester
+                    targetText={m.en}
+                    accent={state.accent}
+                    rate={preferredRate}
+                    onPass={recordSpokenPractice}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB: STATS & BACKUP */}
       {tab === 'stats' && (
         <div className="glass-panel rounded-2xl p-6 max-w-3xl mx-auto space-y-6">
           <div className="space-y-1">
             <h2 className="text-xl font-extrabold text-white">📊 إحصائياتك والنسخ الاحتياطي</h2>
-            <p className="text-xs text-slate-400">احفظ تقدمك كملف JSON أو استعده على أي جهاز.</p>
+            <p className="text-xs text-slate-400">
+              ملف التعلم الحالي: <strong className="text-indigo-300">{activeProfile.name}</strong> — يمكنك التبديل أو المزامنة عبر الأجهزة.
+            </p>
+          </div>
+
+          {/* Multi-Profile Manager */}
+          <div className="bg-arise-bg/80 border border-arise-border rounded-xl p-4 space-y-3">
+            <h3 className="text-sm font-extrabold text-white">👥 الملفات الشخصية على هذا الجهاز</h3>
+            <div className="flex flex-wrap gap-2">
+              {profiles.map((p) => {
+                const isCurrent = p.id === activeProfile.id;
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => switchProfile(p.id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                      isCurrent
+                        ? 'bg-indigo-600 border-indigo-400 text-white'
+                        : 'bg-arise-card border-arise-border text-slate-300 hover:bg-arise-cardHover'
+                    }`}
+                  >
+                    👤 {p.name} ({p.xp} XP)
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={newProfileName}
+                onChange={(e) => setNewProfileName(e.target.value)}
+                placeholder="اسم متعلم جديد..."
+                className="flex-1 min-w-[160px] bg-arise-card border border-arise-border rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              />
+              <button
+                onClick={() => {
+                  const res = addProfile(newProfileName);
+                  if (res.ok) {
+                    setNewProfileName('');
+                    setImportMsg({ ok: true, text: 'تم إنشاء الملف الشخصي وتفعيله!' });
+                  } else {
+                    setImportMsg({ ok: false, text: res.error });
+                  }
+                }}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <UserPlus className="w-3.5 h-3.5" /> إضافة ملف
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1485,6 +1838,56 @@ export default function EnglishTrack({ store }) {
                 <p className={`text-lg font-extrabold ${stat.color}`}>{stat.value}</p>
               </div>
             ))}
+          </div>
+
+          {/* Google Sheets Cloud Sync */}
+          <div className="bg-arise-bg/80 border border-indigo-500/30 rounded-xl p-4 space-y-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-extrabold text-white">☁️ المزامنة السحابية عبر Google Sheets</h3>
+              <p className="text-[11px] text-slate-400">
+                أضف رابط Google Apps Script Web App لحفظ واسترجاع تقدم "{activeProfile.name}" سحابياً.
+              </p>
+            </div>
+            <input
+              type="url"
+              dir="ltr"
+              value={sheetSyncUrl}
+              onChange={(e) => setSheetSyncUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="w-full en-text bg-arise-card border border-arise-border rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                disabled={syncBusy}
+                onClick={async () => {
+                  setSyncBusy(true);
+                  const res = await syncWithSheet('push');
+                  setSyncStatus(res);
+                  setSyncBusy(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+                <span>مزامنة مع Google Sheet 🔄</span>
+              </button>
+              <button
+                disabled={syncBusy}
+                onClick={async () => {
+                  setSyncBusy(true);
+                  const res = await syncWithSheet('pull');
+                  setSyncStatus(res);
+                  setSyncBusy(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-arise-card hover:bg-arise-cardHover border border-arise-border disabled:opacity-50 text-slate-200 text-xs font-bold"
+              >
+                استرجاع من Sheet ⬇️
+              </button>
+            </div>
+            {syncStatus && (
+              <p className={`text-xs font-bold ${syncStatus.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                {syncStatus.message}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-arise-border">
@@ -1686,7 +2089,16 @@ export default function EnglishTrack({ store }) {
                                 onClick={() => {
                                   setListenChoice(idx);
                                   recordLessonAttempt(isRight);
-                                  if (isRight) setListenDone(true);
+                                  if (isRight) {
+                                    setListenDone(true);
+                                  } else {
+                                    addMistake({
+                                      id: `listen-${listenTarget.en}`,
+                                      en: listenTarget.en,
+                                      ar: listenTarget.ar,
+                                      source: 'استماع الدرس',
+                                    });
+                                  }
                                 }}
                                 className={`w-full text-start px-4 py-3 rounded-xl border text-xs sm:text-sm font-bold transition ${cls}`}
                               >
@@ -1770,7 +2182,16 @@ export default function EnglishTrack({ store }) {
                               const ok = built === buildTarget.en;
                               recordLessonAttempt(ok);
                               setLessonTileStatus(ok ? 'correct' : 'wrong');
-                              if (ok) speakText(buildTarget.en, state.accent, preferredRate);
+                              if (ok) {
+                                speakText(buildTarget.en, state.accent, preferredRate);
+                              } else {
+                                addMistake({
+                                  id: `tiles-${buildTarget.en}`,
+                                  en: buildTarget.en,
+                                  ar: buildTarget.ar,
+                                  source: 'ترتيب الكلمات',
+                                });
+                              }
                             }}
                             className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold"
                           >
@@ -1797,6 +2218,14 @@ export default function EnglishTrack({ store }) {
                               setLessonSpokenPassed(true);
                               playCorrectSound(soundMuted);
                             }}
+                            onFail={() =>
+                              addMistake({
+                                id: `pron-${speakTarget.en}`,
+                                en: speakTarget.en,
+                                ar: speakTarget.ar,
+                                source: 'نطق الدرس',
+                              })
+                            }
                           />
                         </div>
                         {!lessonSpokenPassed && (
@@ -1832,6 +2261,14 @@ export default function EnglishTrack({ store }) {
                                 setSelectedQuizIdx(idx);
                                 setQuizCorrect(isCorrectOpt);
                                 recordLessonAttempt(isCorrectOpt);
+                                if (!isCorrectOpt) {
+                                  addMistake({
+                                    id: `quiz-${activeLesson.id}`,
+                                    en: activeLesson.phrases[0].en,
+                                    ar: `${activeLesson.quiz.q} — الإجابة: ${activeLesson.quiz.options[activeLesson.quiz.correct]}`,
+                                    source: 'اختبار الدرس',
+                                  });
+                                }
                               }}
                               className={`w-full text-start px-3 py-2.5 rounded-lg border text-xs sm:text-sm font-bold transition ${optStyle}`}
                             >

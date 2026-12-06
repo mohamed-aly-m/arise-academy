@@ -12,6 +12,7 @@ export default function PronunciationTester({
   accent = 'en-US',
   rate = SPEECH_RATES.clear,
   onPass,
+  onFail,
 }) {
   const supported = isSpeechRecognitionSupported();
   const [listening, setListening] = useState(false);
@@ -63,6 +64,9 @@ export default function PronunciationTester({
         setListening(false);
         if (evaluation.score >= 55) {
           onPass?.(evaluation);
+        }
+        if (evaluation.score < 70) {
+          onFail?.(evaluation);
         }
       },
       onError: (msg) => {
