@@ -13,7 +13,8 @@ import {
   ChevronLeft,
   Sparkles,
   CheckCircle2,
-  Palette,
+  Share2,
+  Images,
 } from 'lucide-react';
 import {
   COLORING_STORY_PAGES,
@@ -210,8 +211,10 @@ function renderGuidePrimitive(el, key, strokeColor, strokeWidth, dashArray) {
 const LEVEL1_ITEMS = [...COLORING_STORY_PAGES, ...BASIC_COLORING_SHAPES];
 
 export default function DrawingTrack({ store }) {
-  const { state, completeDrawing } = store;
+  const { state, completeDrawing, saveArtwork, deleteArtwork } = store;
   const completedDrawings = state.completedDrawings || [];
+  const artGallery = state.artGallery || [];
+  const [galleryNotice, setGalleryNotice] = useState('');
 
   // Level & Mission state
   const [level, setLevel] = useState('level1'); // 'level1' | 'level2' | 'level3' | 'free'
@@ -405,6 +408,67 @@ export default function DrawingTrack({ store }) {
     link.download = `arise-art-${tag}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
+  };
+
+  const getCurrentArtTitle = () => {
+    if (level === 'level1') return `${activeL1Item.emoji} ${activeL1Item.title}`;
+    if (activeMission) return `${activeMission.emoji} ${activeMission.title}`;
+    return '🎨 رسمة حرة';
+  };
+
+  const handleSaveToGallery = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const thumb = document.createElement('canvas');
+    thumb.width = 400;
+    thumb.height = 320;
+    const tCtx = thumb.getContext('2d');
+    tCtx.fillStyle = PAPER_BG;
+    tCtx.fillRect(0, 0, 400, 320);
+    tCtx.drawImage(canvas, 0, 0, 400, 320);
+    const dataUrl = thumb.toDataURL('image/jpeg', 0.8);
+    saveArtwork({ title: getCurrentArtTitle(), dataUrl });
+    playCorrectSound(false);
+    setGalleryNotice('تم حفظ الرسمة في معرضك! 🖼️');
+    setTimeout(() => setGalleryNotice(''), 3000);
+  };
+
+  const handleShareArtwork = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const tag =
+      level === 'level1'
+        ? activeL1Item.id
+        : activeMission
+        ? activeMission.id
+        : 'free-art';
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && canvas.toBlob) {
+      canvas.toBlob(async (blob) => {
+        if (!blob) {
+          handleSavePng();
+          return;
+        }
+        const file = new File([blob], `arise-art-${tag}.png`, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [file] })) {
+          try {
+            await navigator.share({
+              title: 'رسمتي من Arise Academy 🎨',
+              text: `شوف رسمتي (${getCurrentArtTitle()}) على أكاديمية أرياس!`,
+              files: [file],
+            });
+            return;
+          } catch {
+            // User cancelled or share failed; avoid unwanted error
+            return;
+          }
+        }
+        handleSavePng();
+      }, 'image/png');
+      return;
+    }
+
+    handleSavePng();
   };
 
   const handleCompleteReward = (rewardId) => {
@@ -844,17 +908,88 @@ export default function DrawingTrack({ store }) {
             </button>
           </div>
 
-          {/* Export PNG */}
-          <button
-            type="button"
-            onClick={handleSavePng}
-            className="w-full py-3 rounded-xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25 transition"
-          >
-            <Download className="w-4 h-4" />
-            <span>📸 حفظ رسمتي (PNG)</span>
-          </button>
+          {/* Export, Gallery & Share */}
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={handleSaveToGallery}
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition"
+            >
+              <Images className="w-4 h-4" />
+              <span>🖼️ حفظ في معرضي</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleSavePng}
+                className="py-2.5 px-3 rounded-xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md shadow-indigo-500/20 transition"
+              >
+                <Download className="w-4 h-4" />
+                <span>📸 حفظ PNG</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareArtwork}
+                className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>📲 مشاركة الرسمة</span>
+              </button>
+            </div>
+
+            {galleryNotice && (
+              <p className="text-center text-xs font-bold text-emerald-300">{galleryNotice}</p>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Personal Art Gallery */}
+      {artGallery.length > 0 && (
+        <div className="glass-panel rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-extrabold text-white">
+              🖼️ معرض رسوماتي ({artGallery.length} / 6)
+            </h2>
+            <span className="text-[11px] text-slate-400">محفوظة لملف {store.activeProfile.name}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            {artGallery.map((art) => (
+              <div
+                key={art.id}
+                className="bg-arise-bg border border-arise-border rounded-xl overflow-hidden flex flex-col"
+              >
+                <img
+                  src={art.dataUrl}
+                  alt={art.title}
+                  className="w-full aspect-[5/4] object-cover bg-white"
+                />
+                <div className="p-2 space-y-1.5 flex-1 flex flex-col justify-between">
+                  <p className="text-[11px] font-bold text-white truncate">{art.title}</p>
+                  <div className="flex items-center justify-between gap-1">
+                    <a
+                      href={art.dataUrl}
+                      download={`${art.id}.jpg`}
+                      className="px-2 py-1 rounded-md bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 text-[10px] font-bold"
+                    >
+                      تحميل
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => deleteArtwork(art.id)}
+                      className="px-2 py-1 rounded-md bg-rose-500/15 hover:bg-rose-500/30 text-rose-300 text-[10px] font-bold"
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

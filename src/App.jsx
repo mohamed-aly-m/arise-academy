@@ -3,10 +3,52 @@ import { useAcademyStore } from './core/useAcademyStore';
 import EnglishTrack from './tracks/english/EnglishTrack';
 import DrawingTrack from './tracks/drawing/DrawingTrack';
 
+const AVATARS = ['🦉', '🦁', '🦋', '🚀', '🎨'];
+
 export default function App() {
   const store = useAcademyStore();
   const [activeTrack, setActiveTrack] = useState('english');
   const [showHeartsMenu, setShowHeartsMenu] = useState(false);
+  const [showLearnerMenu, setShowLearnerMenu] = useState(false);
+  const [addingNewLearner, setAddingNewLearner] = useState(false);
+
+  // Onboarding / New Learner form state
+  const [obStep, setObStep] = useState(1);
+  const [obName, setObName] = useState('');
+  const [obAvatar, setObAvatar] = useState('🦉');
+  const [obTrack, setObTrack] = useState('english');
+  const [obGoal, setObGoal] = useState('basics');
+
+  const showOnboarding = !store.state.hasOnboarded || addingNewLearner;
+
+  const resetOnboardingForm = () => {
+    setObStep(1);
+    setObName('');
+    setObAvatar('🦉');
+    setObTrack('english');
+    setObGoal('basics');
+  };
+
+  const finishOnboarding = (chosenGoal = obGoal, chosenTrack = obTrack) => {
+    if (addingNewLearner) {
+      const res = store.addProfile(obName.trim() || 'متعلم جديد', obAvatar, chosenGoal, 20);
+      if (res.ok) {
+        setAddingNewLearner(false);
+        setActiveTrack(chosenTrack);
+        resetOnboardingForm();
+      }
+    } else {
+      store.completeOnboarding({
+        name: obName,
+        avatar: obAvatar,
+        startTrack: chosenTrack,
+        goal: chosenGoal,
+        dailyTarget: 20,
+      });
+      setActiveTrack(chosenTrack);
+      resetOnboardingForm();
+    }
+  };
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -49,22 +91,72 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 relative">
-            <select
-              aria-label="الملف الشخصي"
-              value={store.activeProfile.id}
-              onChange={(e) => store.switchProfile(e.target.value)}
-              className="px-2.5 py-1 rounded-xl bg-arise-bg border border-arise-border text-xs font-extrabold text-white cursor-pointer"
-            >
-              {store.profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  👤 {p.name}
-                </option>
-              ))}
-            </select>
+            {/* Learner Switcher Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLearnerMenu((v) => !v);
+                  setShowHeartsMenu(false);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-arise-bg hover:bg-arise-cardHover border border-arise-border text-xs font-extrabold text-white flex items-center gap-1.5 transition"
+              >
+                <span>{store.activeProfile.avatar}</span>
+                <span className="max-w-[90px] truncate">{store.activeProfile.name}</span>
+                <span className="text-[10px] text-slate-400">▾</span>
+              </button>
+
+              {showLearnerMenu && (
+                <div className="absolute top-full left-0 mt-2 w-60 glass-panel rounded-xl p-2 shadow-xl z-50 space-y-1.5">
+                  <p className="px-2 py-1 text-[11px] font-bold text-slate-400">تبديل المتعلم</p>
+                  {store.profiles.map((p) => {
+                    const active = p.id === store.activeProfile.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          store.switchProfile(p.id);
+                          setShowLearnerMenu(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-lg text-xs font-bold flex items-center justify-between transition ${
+                          active
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-200 hover:bg-arise-cardHover'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <span>{p.avatar || '🦉'}</span>
+                          <span className="truncate">{p.name || 'متعلم'}</span>
+                        </span>
+                        <span className="text-[10px] en-text opacity-80">{p.xp} XP</span>
+                      </button>
+                    );
+                  })}
+                  <div className="border-t border-arise-border pt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLearnerMenu(false);
+                        resetOnboardingForm();
+                        setAddingNewLearner(true);
+                      }}
+                      className="w-full py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold"
+                    >
+                      + إضافة متعلم جديد
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => {
-                if (store.state.hearts < 5) setShowHeartsMenu((v) => !v);
+                if (store.state.hearts < 5) {
+                  setShowHeartsMenu((v) => !v);
+                  setShowLearnerMenu(false);
+                }
               }}
               title={store.state.hearts < 5 ? 'اضغط لاستعادة القلوب' : 'قلوبك مكتملة'}
               className={`px-2.5 py-1 rounded-xl border text-xs font-extrabold transition ${
@@ -111,6 +203,159 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
         {activeTrack === 'english' ? <EnglishTrack store={store} /> : <DrawingTrack store={store} />}
       </main>
+
+      {/* First-Time Onboarding / Add New Learner Modal */}
+      {showOnboarding && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="glass-panel rounded-3xl max-w-lg w-full p-6 space-y-5 shadow-2xl border border-indigo-400/40">
+            <div className="flex items-center justify-between">
+              <span className="px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-xs font-extrabold text-indigo-200">
+                الخطوة {obStep} من {obTrack === 'english' ? 3 : 2}
+              </span>
+              {addingNewLearner && (
+                <button
+                  type="button"
+                  onClick={() => setAddingNewLearner(false)}
+                  className="text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  إلغاء ✕
+                </button>
+              )}
+            </div>
+
+            {obStep === 1 && (
+              <div className="space-y-4">
+                <div className="text-center space-y-1">
+                  <div className="text-4xl">{obAvatar}</div>
+                  <h2 className="text-xl font-extrabold text-white">
+                    أهلاً بك في Arise Academy! تحب نناديك بإيه؟
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    اختر شخصيتك واكتب اسمك لنحفظ نقاطك ورسوماتك.
+                  </p>
+                </div>
+
+                <div className="flex justify-center gap-2">
+                  {AVATARS.map((av) => (
+                    <button
+                      key={av}
+                      type="button"
+                      onClick={() => setObAvatar(av)}
+                      className={`w-12 h-12 rounded-2xl text-2xl flex items-center justify-center border transition ${
+                        obAvatar === av
+                          ? 'bg-indigo-600/40 border-indigo-400 scale-110 shadow-lg'
+                          : 'bg-arise-bg border-arise-border hover:bg-arise-cardHover'
+                      }`}
+                    >
+                      {av}
+                    </button>
+                  ))}
+                </div>
+
+                <input
+                  type="text"
+                  value={obName}
+                  onChange={(e) => setObName(e.target.value)}
+                  placeholder="اكتب اسمك هنا..."
+                  autoFocus
+                  className="w-full bg-arise-bg border border-arise-border focus:border-indigo-400 rounded-xl px-4 py-3 text-sm font-bold text-white placeholder:text-slate-500 outline-none"
+                />
+
+                <button
+                  type="button"
+                  disabled={!obName.trim()}
+                  onClick={() => setObStep(2)}
+                  className="w-full py-3 rounded-xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 disabled:opacity-40 text-white text-sm font-extrabold"
+                >
+                  التالي ←
+                </button>
+              </div>
+            )}
+
+            {obStep === 2 && (
+              <div className="space-y-4">
+                <div className="text-center space-y-1">
+                  <h2 className="text-xl font-extrabold text-white">
+                    تحب تبدأ بأي مسار النهاردة يا {obName}؟
+                  </h2>
+                  <p className="text-xs text-slate-400">يمكنك التبديل بين المسارين في أي وقت.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setObTrack('english');
+                      setObStep(3);
+                    }}
+                    className="p-4 rounded-2xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/40 text-start space-y-1.5 transition"
+                  >
+                    <div className="text-2xl">🇬🇧</div>
+                    <h3 className="font-extrabold text-sm text-white">تعلم الإنجليزية</h3>
+                    <p className="text-[11px] text-slate-300">محادثات، قصص، ونطق ذكي بالذكاء الاصطناعي.</p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => finishOnboarding('basics', 'drawing')}
+                    className="p-4 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-start space-y-1.5 transition"
+                  >
+                    <div className="text-2xl">🎨</div>
+                    <h3 className="font-extrabold text-sm text-white">أكاديمية الرسم والتلوين للأطفال</h3>
+                    <p className="text-[11px] text-slate-300">قصص تلوين، سيارات، ديناصورات، وشخصيات أنمي!</p>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setObStep(1)}
+                  className="text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  → رجوع لتعديل الاسم
+                </button>
+              </div>
+            )}
+
+            {obStep === 3 && (
+              <div className="space-y-4">
+                <div className="text-center space-y-1">
+                  <h2 className="text-xl font-extrabold text-white">ما هدفك الأساسي في الإنجليزية؟</h2>
+                  <p className="text-xs text-slate-400">هنرتب لك الدروس المقترحة حسب اختيارك.</p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {[
+                    { id: 'basics', emoji: '🌱', title: 'من الصفر', desc: 'كسر الحاجز والأساسيات والتحيات' },
+                    { id: 'daily', emoji: '🏡', title: 'حياة يومية', desc: 'البيت، الكافيه، التسوق، والمواقف اليومية' },
+                    { id: 'work', emoji: '💼', title: 'عمل وسفر', desc: 'التعارف المهني والمقابلات بثقة' },
+                  ].map((lvl) => (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => finishOnboarding(lvl.id, 'english')}
+                      className="w-full p-3.5 rounded-2xl bg-arise-bg hover:bg-arise-cardHover border border-arise-border hover:border-indigo-400 text-start flex items-center gap-3 transition"
+                    >
+                      <span className="text-2xl">{lvl.emoji}</span>
+                      <div>
+                        <p className="font-extrabold text-sm text-white">{lvl.title}</p>
+                        <p className="text-[11px] text-slate-400">{lvl.desc}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setObStep(2)}
+                  className="text-xs font-bold text-slate-400 hover:text-white"
+                >
+                  → رجوع لاختيار المسار
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -23,6 +23,8 @@ const DEFAULT_QUESTS = {
 };
 
 export const DEFAULT_ACADEMY_STATE = {
+  hasOnboarded: false,
+  avatar: '🦉',
   xp: 50,
   streak: 1,
   hearts: 5,
@@ -41,6 +43,7 @@ export const DEFAULT_ACADEMY_STATE = {
   completedSongs: [],
   completedDuos: [],
   completedDrawings: [],
+  artGallery: [],
   mistakes: [],
   drawingNotify: false,
 };
@@ -50,6 +53,8 @@ function normalizeState(rawState) {
   const today = getLocalDateStr();
   const yesterday = getYesterdayStr();
 
+  merged.hasOnboarded = Boolean(merged.hasOnboarded);
+  merged.avatar = typeof merged.avatar === 'string' && merged.avatar ? merged.avatar : '🦉';
   merged.completedLessons = Array.isArray(merged.completedLessons) ? merged.completedLessons : [];
   merged.completedScenarios = Array.isArray(merged.completedScenarios) ? merged.completedScenarios : [];
   merged.masteredCards = Array.isArray(merged.masteredCards) ? merged.masteredCards : [];
@@ -58,6 +63,9 @@ function normalizeState(rawState) {
   merged.completedSongs = Array.isArray(merged.completedSongs) ? merged.completedSongs : [];
   merged.completedDuos = Array.isArray(merged.completedDuos) ? merged.completedDuos : [];
   merged.completedDrawings = Array.isArray(merged.completedDrawings) ? merged.completedDrawings : [];
+  merged.artGallery = Array.isArray(merged.artGallery)
+    ? merged.artGallery.filter((a) => a && a.id && a.dataUrl).slice(0, 6)
+    : [];
   merged.mistakes = Array.isArray(merged.mistakes)
     ? merged.mistakes.filter((m) => m && m.id && m.en)
     : [];
@@ -131,7 +139,7 @@ function createInitialStore() {
           normalizedProfiles[id] = {
             ...normalizeState(prof),
             id,
-            name: prof?.name || id,
+            name: typeof prof?.name === 'string' ? prof.name : '',
           };
         }
         const ids = Object.keys(normalizedProfiles);
@@ -149,20 +157,33 @@ function createInitialStore() {
     }
   } catch {}
 
-  let mohamedBase = DEFAULT_ACADEMY_STATE;
   try {
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
-      mohamedBase = JSON.parse(legacyRaw);
+      const legacyParsed = JSON.parse(legacyRaw);
+      return {
+        activeProfileId: 'default',
+        sheetSyncUrl: '',
+        profiles: {
+          default: {
+            ...normalizeState({ ...legacyParsed, hasOnboarded: true }),
+            id: 'default',
+            name: 'متعلم أرياس',
+          },
+        },
+      };
     }
   } catch {}
 
   return {
-    activeProfileId: 'mohamed',
+    activeProfileId: 'default',
     sheetSyncUrl: '',
     profiles: {
-      mohamed: { ...normalizeState(mohamedBase), id: 'mohamed', name: 'محمد' },
-      fatima: { ...normalizeState(DEFAULT_ACADEMY_STATE), id: 'fatima', name: 'فاطمة' },
+      default: {
+        ...normalizeState(DEFAULT_ACADEMY_STATE),
+        id: 'default',
+        name: '',
+      },
     },
   };
 }
@@ -191,11 +212,27 @@ export function useAcademyStore() {
         ...prev,
         profiles: {
           ...prev.profiles,
-          [id]: { ...nextState, id: current.id, name: current.name },
+          [id]: {
+            ...nextState,
+            id: current.id,
+            name: typeof nextState.name === 'string' ? nextState.name : current.name,
+          },
         },
       };
     });
   }, []);
+
+  const completeOnboarding = useCallback(({ name, avatar = '🦉', goal = 'basics', dailyTarget = 20 }) => {
+    const cleanName = String(name || '').trim() || 'بطل أرياس';
+    updateActive((prev) => ({
+      ...prev,
+      name: cleanName,
+      avatar: avatar || '🦉',
+      goal: goal || 'basics',
+      dailyTarget: Number(dailyTarget) || 20,
+      hasOnboarded: true,
+    }));
+  }, [updateActive]);
 
   const addXp = useCallback((amount, minutes = 5) => {
     updateActive((prev) => withTodayActivity(prev, amount, minutes));
@@ -297,6 +334,27 @@ export function useAcademyStore() {
     });
   }, [updateActive]);
 
+  const saveArtwork = useCallback(({ title, dataUrl }) => {
+    if (!dataUrl) return;
+    const entry = {
+      id: `art-${Date.now()}`,
+      title: title || 'رسمتي',
+      dataUrl,
+      createdAt: new Date().toISOString(),
+    };
+    updateActive((prev) => ({
+      ...prev,
+      artGallery: [entry, ...(prev.artGallery || [])].slice(0, 6),
+    }));
+  }, [updateActive]);
+
+  const deleteArtwork = useCallback((id) => {
+    updateActive((prev) => ({
+      ...prev,
+      artGallery: (prev.artGallery || []).filter((a) => a.id !== id),
+    }));
+  }, [updateActive]);
+
   const addMistake = useCallback((item) => {
     if (!item || !item.en) return;
     const mistakeId = item.id || item.en.toLowerCase().trim();
@@ -345,7 +403,12 @@ export function useAcademyStore() {
 
   const resetProgress = useCallback(() => {
     updateActive((prev) => ({
-      ...normalizeState({ ...DEFAULT_ACADEMY_STATE, lastActiveDate: getLocalDateStr() }),
+      ...normalizeState({
+        ...DEFAULT_ACADEMY_STATE,
+        hasOnboarded: prev.hasOnboarded,
+        avatar: prev.avatar,
+        lastActiveDate: getLocalDateStr(),
+      }),
       id: prev.id,
       name: prev.name,
     }));
@@ -358,9 +421,9 @@ export function useAcademyStore() {
         return { ok: false, error: 'صيغة الملف غير صالحة.' };
       }
       updateActive((prev) => ({
-        ...normalizeState(parsed),
+        ...normalizeState({ ...parsed, hasOnboarded: true }),
         id: prev.id,
-        name: prev.name,
+        name: prev.name || parsed.name || 'متعلم',
       }));
       return { ok: true };
     } catch {
@@ -383,9 +446,9 @@ export function useAcademyStore() {
     });
   }, []);
 
-  const addProfile = useCallback((rawName) => {
+  const addProfile = useCallback((rawName, avatar = '🦉', goal = 'basics', dailyTarget = 20) => {
     const name = String(rawName || '').trim();
-    if (!name) return { ok: false, error: 'اكتب اسم الملف الشخصي أولاً.' };
+    if (!name) return { ok: false, error: 'اكتب اسم المتعلم أولاً.' };
     const id = `p-${Date.now()}`;
     setStoreData((prev) => ({
       ...prev,
@@ -393,7 +456,14 @@ export function useAcademyStore() {
       profiles: {
         ...prev.profiles,
         [id]: {
-          ...normalizeState({ ...DEFAULT_ACADEMY_STATE, lastActiveDate: getLocalDateStr() }),
+          ...normalizeState({
+            ...DEFAULT_ACADEMY_STATE,
+            hasOnboarded: true,
+            avatar: avatar || '🦉',
+            goal: goal || 'basics',
+            dailyTarget: Number(dailyTarget) || 20,
+            lastActiveDate: getLocalDateStr(),
+          }),
           id,
           name,
         },
@@ -426,7 +496,7 @@ export function useAcademyStore() {
           return { ok: false, message: 'البيانات الواردة من Google Sheet غير صالحة.' };
         }
         updateActive((prev) => ({
-          ...normalizeState(incoming),
+          ...normalizeState({ ...incoming, hasOnboarded: true }),
           id: prev.id,
           name: prev.name,
         }));
@@ -454,8 +524,13 @@ export function useAcademyStore() {
   return {
     state: activeProfile,
     profiles: Object.values(storeData.profiles),
-    activeProfile: { id: activeProfile.id, name: activeProfile.name },
+    activeProfile: {
+      id: activeProfile.id,
+      name: activeProfile.name || 'متعلم جديد',
+      avatar: activeProfile.avatar || '🦉',
+    },
     sheetSyncUrl: storeData.sheetSyncUrl,
+    completeOnboarding,
     switchProfile,
     addProfile,
     setSheetSyncUrl,
@@ -472,6 +547,8 @@ export function useAcademyStore() {
     completeSong,
     completeDuo,
     completeDrawing,
+    saveArtwork,
+    deleteArtwork,
     addMistake,
     resolveMistake,
     updateSettings,
