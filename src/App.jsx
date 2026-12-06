@@ -3,7 +3,58 @@ import { useAcademyStore } from './core/useAcademyStore';
 import EnglishTrack from './tracks/english/EnglishTrack';
 import DrawingTrack from './tracks/drawing/DrawingTrack';
 
-const AVATARS = ['🦉', '🦁', '🦋', '🚀', '🎨'];
+const AVATARS = [
+  'silhouette-male',
+  'silhouette-female',
+  '🦉',
+  '🦁',
+  '🐼',
+  '🦊',
+  '🐱',
+  '🐰',
+  '🦖',
+  '🦄',
+  '🐉',
+  '🤖',
+  '🥷',
+  '🦸',
+  '🧚',
+  '👑',
+  '🚀',
+  '🎨',
+  '🌟',
+  '⚽',
+];
+
+function AvatarBadge({ avatar, sizeClass = 'w-5 h-5', textClass = 'text-base' }) {
+  if (avatar === 'silhouette-male') {
+    return (
+      <span
+        className={`inline-flex items-center justify-center rounded-full bg-indigo-500/20 text-indigo-200 ${sizeClass}`}
+        aria-label="شاب / رجل"
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" className="w-[78%] h-[78%]" aria-hidden="true">
+          <circle cx="12" cy="7.5" r="3.8" />
+          <path d="M5.2 20c0-3.5 3-5.8 6.8-5.8s6.8 2.3 6.8 5.8v.5H5.2V20z" />
+        </svg>
+      </span>
+    );
+  }
+  if (avatar === 'silhouette-female') {
+    return (
+      <span
+        className={`inline-flex items-center justify-center rounded-full bg-rose-500/20 text-rose-200 ${sizeClass}`}
+        aria-label="فتاة / سيدة"
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" className="w-[78%] h-[78%]" aria-hidden="true">
+          <path d="M12 3.2c-3 0-5 2.1-5 5.1 0 1.4.4 2.7 1.1 3.5l-.9 1.6c1 .4 2.1.6 3.2.6h3.2c1.1 0 2.2-.2 3.2-.6l-.9-1.6c.7-.8 1.1-2.1 1.1-3.5 0-3-2-5.1-5-5.1z" />
+          <path d="M6.2 20c0-3.2 2.6-5.3 5.8-5.3s5.8 2.1 5.8 5.3v.5H6.2V20z" />
+        </svg>
+      </span>
+    );
+  }
+  return <span className={`inline-flex items-center justify-center leading-none ${textClass}`}>{avatar || '🦉'}</span>;
+}
 
 export default function App() {
   const store = useAcademyStore();
@@ -101,7 +152,7 @@ export default function App() {
                 }}
                 className="px-2.5 py-1 rounded-xl bg-arise-bg hover:bg-arise-cardHover border border-arise-border text-xs font-extrabold text-white flex items-center gap-1.5 transition"
               >
-                <span>{store.activeProfile.avatar}</span>
+                <AvatarBadge avatar={store.activeProfile.avatar} sizeClass="w-5 h-5" textClass="text-sm" />
                 <span className="max-w-[90px] truncate">{store.activeProfile.name}</span>
                 <span className="text-[10px] text-slate-400">▾</span>
               </button>
@@ -126,7 +177,7 @@ export default function App() {
                         }`}
                       >
                         <span className="flex items-center gap-2 truncate">
-                          <span>{p.avatar || '🦉'}</span>
+                          <AvatarBadge avatar={p.avatar || '🦉'} sizeClass="w-5 h-5" textClass="text-sm" />
                           <span className="truncate">{p.name || 'متعلم'}</span>
                         </span>
                         <span className="text-[10px] en-text opacity-80">{p.xp} XP</span>
@@ -225,8 +276,10 @@ export default function App() {
 
             {obStep === 1 && (
               <div className="space-y-4">
-                <div className="text-center space-y-1">
-                  <div className="text-4xl">{obAvatar}</div>
+                <div className="text-center space-y-2">
+                  <div className="flex justify-center">
+                    <AvatarBadge avatar={obAvatar} sizeClass="w-12 h-12" textClass="text-4xl" />
+                  </div>
                   <h2 className="text-xl font-extrabold text-white">
                     أهلاً بك في Arise Academy! تحب نناديك بإيه؟
                   </h2>
@@ -235,21 +288,31 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="flex justify-center gap-2">
-                  {AVATARS.map((av) => (
-                    <button
-                      key={av}
-                      type="button"
-                      onClick={() => setObAvatar(av)}
-                      className={`w-12 h-12 rounded-2xl text-2xl flex items-center justify-center border transition ${
-                        obAvatar === av
-                          ? 'bg-indigo-600/40 border-indigo-400 scale-110 shadow-lg'
-                          : 'bg-arise-bg border-arise-border hover:bg-arise-cardHover'
-                      }`}
-                    >
-                      {av}
-                    </button>
-                  ))}
+                <div className="grid grid-cols-5 sm:grid-cols-6 gap-2 max-w-sm mx-auto">
+                  {AVATARS.map((av) => {
+                    const label =
+                      av === 'silhouette-male'
+                        ? 'شاب'
+                        : av === 'silhouette-female'
+                        ? 'فتاة'
+                        : undefined;
+                    return (
+                      <button
+                        key={av}
+                        type="button"
+                        title={label}
+                        onClick={() => setObAvatar(av)}
+                        className={`h-12 rounded-2xl flex flex-col items-center justify-center border transition ${
+                          obAvatar === av
+                            ? 'bg-indigo-600/40 border-amber-400 ring-2 ring-indigo-400/70 shadow-lg shadow-indigo-500/30 scale-105'
+                            : 'bg-arise-bg border-arise-border hover:bg-arise-cardHover'
+                        }`}
+                      >
+                        <AvatarBadge avatar={av} sizeClass="w-7 h-7" textClass="text-2xl" />
+                        {label && <span className="text-[9px] font-bold text-slate-300 leading-none mt-0.5">{label}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <input
