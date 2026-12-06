@@ -40,6 +40,7 @@ export const DEFAULT_ACADEMY_STATE = {
   completedStories: [],
   completedSongs: [],
   completedDuos: [],
+  completedDrawings: [],
   mistakes: [],
   drawingNotify: false,
 };
@@ -56,6 +57,7 @@ function normalizeState(rawState) {
   merged.completedStories = Array.isArray(merged.completedStories) ? merged.completedStories : [];
   merged.completedSongs = Array.isArray(merged.completedSongs) ? merged.completedSongs : [];
   merged.completedDuos = Array.isArray(merged.completedDuos) ? merged.completedDuos : [];
+  merged.completedDrawings = Array.isArray(merged.completedDrawings) ? merged.completedDrawings : [];
   merged.mistakes = Array.isArray(merged.mistakes)
     ? merged.mistakes.filter((m) => m && m.id && m.en)
     : [];
@@ -285,6 +287,16 @@ export function useAcademyStore() {
     });
   }, [updateActive]);
 
+  const completeDrawing = useCallback((drawingId) => {
+    updateActive((prev) => {
+      if (prev.completedDrawings.includes(drawingId)) return prev;
+      return {
+        ...withTodayActivity(prev, 20, 5),
+        completedDrawings: [...prev.completedDrawings, drawingId],
+      };
+    });
+  }, [updateActive]);
+
   const addMistake = useCallback((item) => {
     if (!item || !item.en) return;
     const mistakeId = item.id || item.en.toLowerCase().trim();
@@ -459,6 +471,7 @@ export function useAcademyStore() {
     completeStory,
     completeSong,
     completeDuo,
+    completeDrawing,
     addMistake,
     resolveMistake,
     updateSettings,
